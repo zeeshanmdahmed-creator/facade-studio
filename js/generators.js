@@ -14,15 +14,34 @@
 (function (global) {
   const FS = (global.FacadeStudio = global.FacadeStudio || {});
 
-  // Helper: draws a glass pane with diagonal architectural reflections
+  // Helper: draws a PLAIN FLAT glass pane (owner's rule: no reflections/gradients on glass)
   function drawGlassPane(x, y, w, h, tintKey) {
     if (w <= 0 || h <= 0) return "";
     const gFill = FS.Materials.getGlassFill(tintKey || "clear");
-    const pad = Math.min(w, h) * 0.16;
+    const bead = Math.min(1.4, Math.min(w, h) * 0.05);
     return `
       <rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${gFill}" stroke="#1D242C" stroke-width="0.8"/>
-      <line x1="${x + pad}" y1="${y + h - pad}" x2="${x + w - pad}" y2="${y + pad}" stroke="rgba(255,255,255,0.42)" stroke-width="1.1"/>
-      <line x1="${x + pad * 1.55}" y1="${y + h - pad}" x2="${x + w - pad}" y2="${y + pad * 1.55}" stroke="rgba(255,255,255,0.22)" stroke-width="0.7"/>
+      <rect x="${x + bead}" y="${y + bead}" width="${Math.max(0.5, w - bead * 2)}" height="${Math.max(0.5, h - bead * 2)}" fill="none" stroke="rgba(20,26,34,0.35)" stroke-width="0.5"/>
+    `;
+  }
+
+  // Helper: small casement handle (lever) drawn at (hx, hy), pointing right
+  function drawHandle(hx, hy, len, color) {
+    return `<rect x="${hx}" y="${hy - 0.7}" width="${Math.max(2.2, len)}" height="1.4" rx="0.7" fill="${color}" stroke="#111" stroke-width="0.3"/>`;
+  }
+
+  // Helper: hinge ticks on a vertical edge
+  function drawHinges(x, y, h, color) {
+    const ys = [y + h * 0.18, y + h * 0.5, y + h * 0.82];
+    return ys.map((yy) => `<rect x="${x - 0.8}" y="${yy - 1.6}" width="1.6" height="3.2" fill="${color}" stroke="#111" stroke-width="0.3"/>`).join("");
+  }
+
+  // Helper: balcony slab with front edge highlight + soft shadow line beneath
+  function drawSlab(w, yTop, slabH, fill) {
+    return `
+      <rect x="-1" y="${yTop}" width="${w + 2}" height="${slabH}" fill="${fill}" stroke="#111" stroke-width="1"/>
+      <line x1="-1" y1="${yTop + 1}" x2="${w + 1}" y2="${yTop + 1}" stroke="rgba(255,255,255,0.4)" stroke-width="0.8"/>
+      <rect x="0" y="${yTop + slabH}" width="${w}" height="2.2" fill="rgba(0,0,0,0.22)"/>
     `;
   }
 
@@ -125,8 +144,9 @@
       return out;
     }
 
-    // Standard rectangular frame base
+    // Standard rectangular frame base (with inner frame shadow for depth)
     out += `<rect x="${bx}" y="${by}" width="${bw}" height="${bh}" fill="${fill}" stroke="#111" stroke-width="1"/>`;
+    out += `<rect x="${bx + f * 0.55}" y="${by + f * 0.55}" width="${Math.max(1, bw - f * 1.1)}" height="${Math.max(1, bh - f * 1.1)}" fill="none" stroke="rgba(0,0,0,0.28)" stroke-width="0.7"/>`;
     const innerW = Math.max(2, bw - 2 * f);
     const innerH = Math.max(2, bh - 2 * f);
 
@@ -156,12 +176,17 @@
       }
     } else if (sub === "sliding") {
       const pw = innerW / panes;
+      // Top & bottom sliding tracks
+      out += `<rect x="${bx + f * 0.5}" y="${by + f * 0.35}" width="${innerW + f}" height="1.6" fill="${acc}"/>`;
+      out += `<rect x="${bx + f * 0.5}" y="${by + bh - f * 0.35 - 1.6}" width="${innerW + f}" height="1.6" fill="${acc}"/>`;
       for (let i = 0; i < panes; i++) {
         const px = bx + f + i * pw;
         out += drawGlassPane(px, by + f + (i % 2 ? 1 : 0), pw, innerH - (i % 2 ? 2 : 0), tint);
         // Sliding direction arrow
         const ax = px + pw * 0.3, bx2 = px + pw * 0.7, ay = by + bh * 0.5;
-        out += `<line x1="${ax}" y1="${ay}" x2="${bx2}" y2="${ay}" stroke="rgba(255,255,255,0.75)" stroke-width="1.1"/>`;
+        out += `<line x1="${ax}" y1="${ay}" x2="${bx2}" y2="${ay}" stroke="rgba(20,26,34,0.55)" stroke-width="1.1"/>`;
+        // Pull handle on the meeting stile
+        out += drawHandle(px + pw - 3.4, by + bh * 0.52, 2.6, acc);
       }
     } else if (sub === "french") {
       const pw = innerW / panes;
@@ -173,16 +198,24 @@
         out += `<line x1="${bx + f}" y1="${yy}" x2="${bx + bw - f}" y2="${yy}" stroke="${acc}" stroke-width="1"/>`;
       }
     } else {
-      // Casement (1, 2, 3, or 4 panes with dashed swing lines)
+      // Casement (1, 2, 3, or 4 panes with dashed swing lines, handles & hinges)
       const pw = innerW / panes;
       for (let i = 0; i < panes; i++) {
         const px = bx + f + i * pw;
         const wPane = pw - (i < panes - 1 ? 1.5 : 0);
         out += drawGlassPane(px, by + f, wPane, innerH, tint);
+        // Mullion cap line on the meeting stile
+        if (i < panes - 1) {
+          out += `<rect x="${px + wPane}" y="${by + f * 0.6}" width="1.5" height="${innerH + f * 0.8}" fill="${acc}"/>`;
+        }
         if (i % 2 === 0) {
           out += `<polyline points="${px},${by + f} ${px + wPane},${by + bh / 2} ${px},${by + bh - f}" fill="none" stroke="#1E293B" stroke-width="0.75" stroke-dasharray="3,2"/>`;
+          out += drawHinges(px + 0.8, by + f, innerH, acc);
+          out += drawHandle(px + wPane - 4.2, by + bh * 0.52, 3.2, acc);
         } else {
           out += `<polyline points="${px + wPane},${by + f} ${px},${by + bh / 2} ${px + wPane},${by + bh - f}" fill="none" stroke="#1E293B" stroke-width="0.75" stroke-dasharray="3,2"/>`;
+          out += drawHinges(px + wPane - 0.8, by + f, innerH, acc);
+          out += drawHandle(px + 1.2, by + bh * 0.52, 3.2, acc);
         }
       }
     }
@@ -325,7 +358,12 @@
       }
       const hx = leaves === 2 ? (i === 0 ? lx + lw - 3.5 : lx + 3.5) : lx + lw - 4.5;
       s += `<rect x="${hx - 0.8}" y="${h * 0.48}" width="1.6" height="8" rx="0.8" fill="#E5C068" stroke="#111" stroke-width="0.4"/>`;
+      // Hinges on the outer edge + panel bevel
+      s += drawHinges(leaves === 2 ? (i === 0 ? lx + 0.8 : lx + lw - 0.8) : lx + 0.8, f, h - f, acc);
+      s += `<rect x="${lx + 1.6}" y="${f + 1.6}" width="${Math.max(1, lw - 3.2)}" height="${Math.max(1, h - f - 3.2)}" fill="none" stroke="rgba(0,0,0,0.22)" stroke-width="0.6"/>`;
     }
+    // Threshold strip at the foot of the door
+    s += `<rect x="-1" y="${h - 2}" width="${w + 2}" height="2" fill="#8E8A81" stroke="#111" stroke-width="0.6"/>`;
     return s;
   }
 
@@ -346,7 +384,7 @@
         ${drawGlassPane(w * 0.18, 12, w * 0.64, h - 18, tint)}
         <rect x="0" y="${h - railH}" width="${w}" height="${railH - slabH}" fill="${FS.Materials.getGlassFill(tint)}" opacity="0.72" stroke="#111" stroke-width="0.9"/>
         <rect x="0" y="${h - railH}" width="${w}" height="2.5" fill="${acc}"/>
-        <rect x="0" y="${h - slabH}" width="${w}" height="${slabH}" fill="#D5D0C6" stroke="#111" stroke-width="1"/>
+        ${drawSlab(w, h - slabH, slabH, "#D5D0C6")}
       `;
     }
 
@@ -361,7 +399,7 @@
         <rect x="${w - 8}" y="10" width="5" height="${h - 10}" fill="${acc}"/>
         <rect x="0" y="${h - railH}" width="${w}" height="${railH - slabH}" fill="${FS.Materials.getGlassFill(tint)}" opacity="0.78" stroke="#111" stroke-width="0.8"/>
         <rect x="0" y="${h - railH}" width="${w}" height="2.4" fill="${acc}"/>
-        <rect x="0" y="${h - slabH}" width="${w}" height="${slabH}" fill="${fill}" stroke="#111" stroke-width="1"/>
+        ${drawSlab(w, h - slabH, slabH, fill)}
       `;
     }
 
@@ -377,7 +415,7 @@
         ${posts}
         <rect x="0" y="0" width="${w}" height="2.4" fill="${acc}"/>
         <rect x="0" y="${2 + glassH}" width="${w}" height="${solidH}" fill="${fill}" stroke="#111" stroke-width="1"/>
-        <rect x="0" y="${h - slabH}" width="${w}" height="${slabH}" fill="#C8C3B8" stroke="#111" stroke-width="1"/>
+        ${drawSlab(w, h - slabH, slabH, "#C8C3B8")}
       `;
     }
 
@@ -393,7 +431,7 @@
         <rect x="0" y="0" width="${w}" height="2.4" fill="${acc}"/>
         ${shrubs}
         <rect x="0" y="${h - slabH - planterH}" width="${w}" height="${planterH}" fill="${fill}" stroke="#111" stroke-width="1"/>
-        <rect x="0" y="${h - slabH}" width="${w}" height="${slabH}" fill="#C8C3B8" stroke="#111" stroke-width="1"/>
+        ${drawSlab(w, h - slabH, slabH, "#C8C3B8")}
       `;
     }
 
@@ -435,7 +473,7 @@
       return `
         <rect x="0" y="0" width="${w}" height="3" fill="${acc}" stroke="#111" stroke-width="0.8"/>
         ${inner}
-        <rect x="0" y="${h - slabH}" width="${w}" height="${slabH}" fill="${fill}" stroke="#111" stroke-width="1"/>
+        ${drawSlab(w, h - slabH, slabH, fill)}
       `;
     }
 
@@ -448,7 +486,7 @@
       <rect x="0" y="2" width="${w}" height="${h - slabH - 2}" fill="${FS.Materials.getGlassFill(tint)}" opacity="0.82" stroke="#1E293B" stroke-width="0.8"/>
       ${posts}
       <rect x="0" y="0" width="${w}" height="2.6" fill="${acc}" stroke="#111" stroke-width="0.7"/>
-      <rect x="0" y="${h - slabH}" width="${w}" height="${slabH}" fill="${fill}" stroke="#111" stroke-width="1"/>
+      ${drawSlab(w, h - slabH, slabH, fill)}
     `;
   }
 
@@ -539,10 +577,18 @@
       return blocks;
     }
     if (sub === "compoundWall") {
+      const pierW = Math.min(10, w * 0.08);
+      let piers = "";
+      const pierCount = Math.max(1, Math.floor(w / 96));
+      for (let i = 0; i <= pierCount; i++) {
+        const px = Math.min(w - pierW, (w * i) / pierCount);
+        piers += `<rect x="${px}" y="-2" width="${pierW}" height="${h + 2}" fill="${fill}" stroke="#111" stroke-width="0.9"/><rect x="${px - 1}" y="-4" width="${pierW + 2}" height="3" fill="${acc}" stroke="#111" stroke-width="0.7"/>`;
+      }
       return `
-        <rect x="0" y="0" width="${w}" height="4" fill="${acc}" stroke="#111" stroke-width="0.8"/>
+        <rect x="-1" y="0" width="${w + 2}" height="4" fill="${acc}" stroke="#111" stroke-width="0.8"/>
         <rect x="0" y="4" width="${w}" height="${h - 4}" fill="${fill}" stroke="#111" stroke-width="1"/>
         <rect x="0" y="${h - 6}" width="${w}" height="6" fill="rgba(0,0,0,0.18)"/>
+        ${piers}
       `;
     }
     // Cladding panel (stone / wood / ACP / brick / tile / paint band) with optional panel joints
@@ -845,6 +891,8 @@
 
   /**
    * Main unified renderer called by Canvas, Library thumbnails, and SVG/PNG exporters.
+   * If the element has a Depth (inches), a simple offset shadow + side edges are
+   * drawn behind it to suggest projection from the wall face.
    */
   function renderElementSvg(el) {
     const w = Math.max(4, el.w || 24);
@@ -854,17 +902,32 @@
     const acc = el.accentColor || "#2B3038";
     const params = el.params || {};
 
+    let inner;
     switch (el.generator) {
-      case "window": return genWindow(w, h, params, fill, acc);
-      case "door": return genDoor(w, h, params, fill, acc);
-      case "balcony": return genBalcony(w, h, params, fill, acc);
-      case "railing": return genRailing(w, h, params, fill, acc);
-      case "cladding": return genCladding(w, h, params, fill, acc);
-      case "roof": return genRoof(w, h, params, fill, acc);
-      case "structural": return genStructural(w, h, params, fill, acc);
-      case "extra": return genExtra(w, h, params, fill, acc);
-      default: return `<rect x="0" y="0" width="${w}" height="${h}" fill="${fill}" stroke="#111" stroke-width="1"/>`;
+      case "window": inner = genWindow(w, h, params, fill, acc); break;
+      case "door": inner = genDoor(w, h, params, fill, acc); break;
+      case "balcony": inner = genBalcony(w, h, params, fill, acc); break;
+      case "railing": inner = genRailing(w, h, params, fill, acc); break;
+      case "cladding": inner = genCladding(w, h, params, fill, acc); break;
+      case "roof": inner = genRoof(w, h, params, fill, acc); break;
+      case "structural": inner = genStructural(w, h, params, fill, acc); break;
+      case "extra": inner = genExtra(w, h, params, fill, acc); break;
+      default: inner = `<rect x="0" y="0" width="${w}" height="${h}" fill="${fill}" stroke="#111" stroke-width="1"/>`;
     }
+
+    const depth = Math.max(0, Math.min(72, el.depth || 0));
+    if (depth > 0) {
+      const d = Math.min(16, depth * 0.35);
+      const shadow = `
+        <g class="el-depth-shadow" opacity="0.3">
+          <rect x="${d}" y="${d}" width="${w}" height="${h}" fill="#000000"/>
+        </g>
+        <polygon points="${w},0 ${w + d},${d} ${w + d},${h + d} ${w},${h}" fill="rgba(0,0,0,0.18)"/>
+        <polygon points="0,${h} ${w},${h} ${w + d},${h + d} ${d},${h + d}" fill="rgba(0,0,0,0.24)"/>
+      `;
+      return shadow + inner;
+    }
+    return inner;
   }
 
   FS.Generators = {
