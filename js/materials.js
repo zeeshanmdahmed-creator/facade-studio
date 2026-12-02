@@ -59,15 +59,16 @@
     { id: "sw-terracotta-jaali", name: "Terracotta Jaali", color: "#C46D4E", pattern: "jaali" }
   ];
 
-  // Glass Tint Gradients (referenced by parametric generators)
-  const GLASS_TINTS = {
-    clear: "url(#grad-glass-clear)",
-    blue: "url(#grad-glass-blue)",
-    bronze: "url(#grad-glass-bronze)",
-    green: "url(#grad-glass-green)",
-    dark: "url(#grad-glass-dark)",
-    frosted: "url(#grad-glass-frosted)"
+  // Glass Tints — PLAIN FLAT colours only (owner's rule: no reflections, no gradients on glass)
+  const GLASS_FLAT = {
+    clear: "#CFE8F5",
+    blue: "#7FB2D9",
+    bronze: "#B08D5F",
+    green: "#8FC1B0",
+    dark: "#3A4654",
+    frosted: "#E8F1F5"
   };
+  const GLASS_TINTS = GLASS_FLAT;
 
   function getWallFinish(id) {
     return WALL_FINISHES.find((f) => f.id === id) || WALL_FINISHES[0];
@@ -94,36 +95,7 @@
         <line x1="0" y1="0" x2="0" y2="12" stroke="#5A5248" stroke-width="1.2" />
       </pattern>
 
-      <!-- 6 Architectural Glass Tint Gradients -->
-      <linearGradient id="grad-glass-clear" x1="0%" y1="0%" x2="100%" y2="100%">
-        <stop offset="0%" stop-color="#D4EEFF" stop-opacity="0.92" />
-        <stop offset="50%" stop-color="#87BEE0" stop-opacity="0.88" />
-        <stop offset="100%" stop-color="#5386A8" stop-opacity="0.94" />
-      </linearGradient>
-      <linearGradient id="grad-glass-blue" x1="0%" y1="0%" x2="100%" y2="100%">
-        <stop offset="0%" stop-color="#76A9D4" stop-opacity="0.94" />
-        <stop offset="50%" stop-color="#3E6E99" stop-opacity="0.92" />
-        <stop offset="100%" stop-color="#224466" stop-opacity="0.96" />
-      </linearGradient>
-      <linearGradient id="grad-glass-bronze" x1="0%" y1="0%" x2="100%" y2="100%">
-        <stop offset="0%" stop-color="#BFA181" stop-opacity="0.92" />
-        <stop offset="50%" stop-color="#7D6248" stop-opacity="0.92" />
-        <stop offset="100%" stop-color="#4A3828" stop-opacity="0.95" />
-      </linearGradient>
-      <linearGradient id="grad-glass-green" x1="0%" y1="0%" x2="100%" y2="100%">
-        <stop offset="0%" stop-color="#9BD1C0" stop-opacity="0.92" />
-        <stop offset="50%" stop-color="#589483" stop-opacity="0.92" />
-        <stop offset="100%" stop-color="#2F5E51" stop-opacity="0.95" />
-      </linearGradient>
-      <linearGradient id="grad-glass-dark" x1="0%" y1="0%" x2="100%" y2="100%">
-        <stop offset="0%" stop-color="#566370" stop-opacity="0.95" />
-        <stop offset="50%" stop-color="#2E3640" stop-opacity="0.95" />
-        <stop offset="100%" stop-color="#171C22" stop-opacity="0.98" />
-      </linearGradient>
-      <linearGradient id="grad-glass-frosted" x1="0%" y1="0%" x2="100%" y2="100%">
-        <stop offset="0%" stop-color="#EBF3F7" stop-opacity="0.94" />
-        <stop offset="100%" stop-color="#C8D6DF" stop-opacity="0.94" />
-      </linearGradient>
+      <!-- Glass is plain flat colour (owner's rule) — no gradients/reflections on glass -->
 
       <!-- Solar Cell & Jaali Patterns -->
       <pattern id="pat-solar" width="12" height="12" patternUnits="userSpaceOnUse">
@@ -182,6 +154,7 @@
   FS.Materials = {
     WALL_FINISHES,
     MATERIAL_SWATCHES,
+    GLASS_FLAT,
     getWallFinish,
     getSwatch,
     getFillUrl,
