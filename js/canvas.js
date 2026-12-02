@@ -85,6 +85,7 @@
     const zRead = document.getElementById("zoomReadout");
     if (zRead) zRead.textContent = Math.round(view.zoom * 100) + "%";
     renderRulers();
+    updateStatusBar();
   }
 
   function renderRulers() {
@@ -249,7 +250,8 @@
       <text x="${b.plotWidth + 35}" y="${-metrics.parapetTopY + 3}" fill="${accentColor}" font-size="9" font-family="ui-monospace, monospace" font-weight="600">TOP +${FS.Units.formatFeetInches(metrics.parapetTopY, true)}</text>
       <rect x="-120" y="0" width="${b.plotWidth + 240}" height="18" fill="url(#pat-earth-hatch)" opacity="0.55"/>
       <line x1="-130" y1="0" x2="${b.plotWidth + 130}" y2="0" stroke="${accentColor}" stroke-width="2.2"/>
-      <text x="-124" y="-4" fill="${accentColor}" font-size="9.5" font-family="ui-monospace, monospace" font-weight="700">GL 0'-0"</text>
+      <polygon points="-128,0 -120,-7 -112,0" fill="${accentColor}"/>
+      <text x="-108" y="-4" fill="${accentColor}" font-size="9.5" font-family="ui-monospace, monospace" font-weight="700">±0'-0" GL</text>
     `;
     return svg;
   }
@@ -266,6 +268,11 @@
     layerElements.innerHTML = html;
   }
 
+  function dimTick(x, y, stroke) {
+    // 45-degree architectural tick mark centred on (x, y)
+    return `<line x1="${x - 3}" y1="${y + 3}" x2="${x + 3}" y2="${y - 3}" stroke="${stroke}" stroke-width="1.1"/>`;
+  }
+
   function renderDimensionsMarkup(forPrintLightMode, includePositionDistances) {
     const b = FS.State.state.building;
     const metrics = FS.State.getBuildingMetrics();
@@ -277,10 +284,12 @@
       <line x1="0" y1="6" x2="0" y2="35" stroke="${stroke}" stroke-width="0.8"/>
       <line x1="${b.plotWidth}" y1="6" x2="${b.plotWidth}" y2="35" stroke="${stroke}" stroke-width="0.8"/>
       <line x1="0" y1="30" x2="${b.plotWidth}" y2="30" stroke="${stroke}" stroke-width="1"/>
+      ${dimTick(0, 30, stroke)}${dimTick(b.plotWidth, 30, stroke)}
       <text x="${b.plotWidth / 2}" y="27" text-anchor="middle" fill="${textFill}" font-size="10.5" font-family="ui-monospace, monospace" font-weight="700">PLOT WIDTH: ${FS.Units.formatFeetInches(b.plotWidth)}</text>
       <line x1="-6" y1="0" x2="-61" y2="0" stroke="${stroke}" stroke-width="0.8"/>
       <line x1="-6" y1="${-metrics.parapetTopY}" x2="-61" y2="${-metrics.parapetTopY}" stroke="${stroke}" stroke-width="0.8"/>
       <line x1="-56" y1="0" x2="-56" y2="${-metrics.parapetTopY}" stroke="${stroke}" stroke-width="1"/>
+      ${dimTick(-56, 0, stroke)}${dimTick(-56, -metrics.parapetTopY, stroke)}
       <text x="-60" y="${-metrics.parapetTopY / 2}" text-anchor="middle" fill="${textFill}" font-size="10" font-family="ui-monospace, monospace" font-weight="700" transform="rotate(-90 -60 ${-metrics.parapetTopY / 2})">TOTAL HT ${FS.Units.formatFeetInches(metrics.parapetTopY)}</text>
     `;
 
@@ -295,6 +304,7 @@
         <line x1="-4" y1="${-seg.y1}" x2="-32" y2="${-seg.y1}" stroke="${stroke}" stroke-width="0.7" opacity="0.75"/>
         <line x1="-4" y1="${-seg.y2}" x2="-32" y2="${-seg.y2}" stroke="${stroke}" stroke-width="0.7" opacity="0.75"/>
         <line x1="-28" y1="${-seg.y1}" x2="-28" y2="${-seg.y2}" stroke="${stroke}" stroke-width="0.9"/>
+        ${dimTick(-28, -seg.y1, stroke)}${dimTick(-28, -seg.y2, stroke)}
         <text x="-31" y="${midY + 3}" text-anchor="end" fill="${textFill}" font-size="8.5" font-family="ui-monospace, monospace">${seg.label}</text>
       `;
     }
@@ -317,19 +327,51 @@
   }
 
   function renderSelection() {
+    const selected = FS.State.getSelectedElements();
     const el = FS.State.getSelectedElement();
     const summary = document.getElementById("selectionSummary");
-    if (!el) {
+    if (!el || selected.length === 0) {
       layerSelection.innerHTML = "";
       if (summary) summary.textContent = "No selection";
       return;
     }
     const def = FS.Elements.getDefinition(el.type);
     if (summary) {
-      summary.textContent = `${def.name} (${el.label}) — ${FS.Units.formatFeetInches(el.w)} × ${FS.Units.formatFeetInches(el.h)} @ X:${FS.Units.formatFeetInches(el.x)}, Y:${FS.Units.formatFeetInches(el.y)}`;
+      summary.textContent = selected.length > 1
+        ? `${selected.length} elements selected (primary: ${def.name} ${el.label})`
+        : `${def.name} (${el.label}) — ${FS.Units.formatFeetInches(el.w)} × ${FS.Units.formatFeetInches(el.h)} @ X:${FS.Units.formatFeetInches(el.x)}, Y:${FS.Units.formatFeetInches(el.y)}`;
     }
 
     const inv = 1 / pxPerInch();
+    let html = "";
+
+    // Outline every selected element
+    for (const s of selected) {
+      const sY = -(s.y + s.h);
+      const isPrimary = s.id === el.id;
+      html += `<rect x="${s.x}" y="${sY}" width="${s.w}" height="${s.h}" fill="rgba(255, 122, 0, ${isPrimary ? 0.08 : 0.05})" stroke="#FF7A00" stroke-width="${(isPrimary ? 1.8 : 1.2) * inv}" ${isPrimary ? "" : `stroke-dasharray="${5 * inv},${3 * inv}"`} pointer-events="none"/>`;
+    }
+
+    if (selected.length > 1) {
+      // Group bounding box + count label
+      const minX = Math.min(...selected.map((s) => s.x));
+      const maxX = Math.max(...selected.map((s) => s.x + s.w));
+      const minY = Math.min(...selected.map((s) => s.y));
+      const maxY = Math.max(...selected.map((s) => s.y + s.h));
+      const gY = -maxY;
+      const labelText = `${selected.length} selected — ${FS.Units.formatFeetInches(maxX - minX, true)} × ${FS.Units.formatFeetInches(maxY - minY, true)}`;
+      const badgeW = Math.max(54, labelText.length * 6.5) * inv;
+      const badgeH = 17 * inv;
+      html += `
+        <rect x="${minX}" y="${gY}" width="${maxX - minX}" height="${maxY - minY}" fill="none" stroke="#FF7A00" stroke-width="${1.4 * inv}" stroke-dasharray="${7 * inv},${4 * inv}" pointer-events="none"/>
+        <rect x="${(minX + maxX) / 2 - badgeW / 2}" y="${gY - badgeH - 5 * inv}" width="${badgeW}" height="${badgeH}" rx="${3 * inv}" fill="#1A1A1A" stroke="#FF7A00" stroke-width="${inv}" pointer-events="none"/>
+        <text x="${(minX + maxX) / 2}" y="${gY - 9 * inv}" text-anchor="middle" fill="#FFFFFF" font-size="${10.5 * inv}" font-family="ui-monospace, monospace" pointer-events="none">${labelText}</text>
+      `;
+      layerSelection.innerHTML = html;
+      return;
+    }
+
+    // Single selection: resize handles + size badge + dimension lines
     const svgY = -(el.y + el.h);
     const hs = 11 * inv;
     const corners = [
@@ -342,12 +384,37 @@
     const badgeW = Math.max(54, labelText.length * 6.5) * inv;
     const badgeH = 17 * inv;
 
-    layerSelection.innerHTML = `
-      <rect x="${el.x}" y="${svgY}" width="${el.w}" height="${el.h}" fill="rgba(255, 122, 0, 0.08)" stroke="#FF7A00" stroke-width="${1.8 * inv}" pointer-events="none"/>
+    let dims = "";
+    if (FS.State.state.showDims) {
+      const dimOff = 14 * inv;
+      const tick = (tx, ty) => `<line x1="${tx - 2.5 * inv}" y1="${ty + 2.5 * inv}" x2="${tx + 2.5 * inv}" y2="${ty - 2.5 * inv}" stroke="#FF7A00" stroke-width="${inv}"/>`;
+      dims = `
+        <line x1="${el.x}" y1="${svgY - dimOff}" x2="${el.x + el.w}" y2="${svgY - dimOff}" stroke="#FF7A00" stroke-width="${inv}" pointer-events="none"/>
+        ${tick(el.x, svgY - dimOff)}${tick(el.x + el.w, svgY - dimOff)}
+        <line x1="${el.x + el.w + dimOff}" y1="${svgY}" x2="${el.x + el.w + dimOff}" y2="${svgY + el.h}" stroke="#FF7A00" stroke-width="${inv}" pointer-events="none"/>
+        ${tick(el.x + el.w + dimOff, svgY)}${tick(el.x + el.w + dimOff, svgY + el.h)}
+      `;
+    }
+
+    html += `
+      ${dims}
       <rect x="${el.x + el.w / 2 - badgeW / 2}" y="${svgY - badgeH - 5 * inv}" width="${badgeW}" height="${badgeH}" rx="${3 * inv}" fill="#1A1A1A" stroke="#FF7A00" stroke-width="${inv}" pointer-events="none"/>
       <text x="${el.x + el.w / 2}" y="${svgY - 9 * inv}" text-anchor="middle" fill="#FFFFFF" font-size="${10.5 * inv}" font-family="ui-monospace, monospace" pointer-events="none">${labelText}</text>
       ${corners.map((c) => `<rect class="resize-handle" data-handle="${c.dir}" x="${c.cx - hs / 2}" y="${c.cy - hs / 2}" width="${hs}" height="${hs}" rx="${1.5 * inv}" fill="#FF7A00" stroke="#0A0A0A" stroke-width="${1.2 * inv}" style="cursor:${c.dir}-resize"/>`).join("")}
     `;
+    layerSelection.innerHTML = html;
+  }
+
+  function updateStatusBar() {
+    const zoomEl = document.getElementById("statusZoom");
+    if (zoomEl) zoomEl.textContent = `Zoom ${Math.round(view.zoom * 100)}%`;
+    const snapEl = document.getElementById("statusSnap");
+    if (snapEl) {
+      const s = FS.State.state.snapInches;
+      snapEl.textContent = s > 0 ? `Snap ${s >= 12 ? "1'" : s + '"'}` : "Snap Off";
+    }
+    const countEl = document.getElementById("statusCount");
+    if (countEl) countEl.textContent = `${FS.State.state.elements.length} elements`;
   }
 
   function applySmartSnap(x, y, w, h, ignoreId) {
@@ -356,41 +423,43 @@
     let ny = FS.Units.snapValue(y, snap);
     const guides = [];
     if (!FS.State.state.edgeSnap) { layerGuides.innerHTML = ""; return { x: nx, y: ny }; }
+    const ignoreSet = new Set(Array.isArray(ignoreId) ? ignoreId : ignoreId ? [ignoreId] : []);
 
     const tol = Math.max(3, 7 / pxPerInch());
     const targetXs = [0, FS.State.state.building.plotWidth, FS.State.state.building.plotWidth / 2];
     const targetYs = [0, FS.State.state.building.plinthHeight];
     for (const band of FS.State.getFloorBands()) targetYs.push(band.bottomY, band.topY, band.bottomY + 36, band.bottomY + 84);
     for (const other of FS.State.state.elements) {
-      if (other.id === ignoreId) continue;
+      if (ignoreSet.has(other.id)) continue;
       targetXs.push(other.x, other.x + other.w, other.x + other.w / 2);
       targetYs.push(other.y, other.y + other.h, other.y + other.h / 2);
     }
 
-    let bestDx = tol + 1, sx = null, gx = null;
+    let bestDx = tol + 1, sx = null, gx = null, gxCentre = false;
     for (const off of [0, w, w / 2]) {
       for (const tx of targetXs) {
         const d = Math.abs(x + off - tx);
-        if (d < bestDx) { bestDx = d; sx = tx - off; gx = tx; }
+        if (d < bestDx) { bestDx = d; sx = tx - off; gx = tx; gxCentre = off === w / 2; }
       }
     }
-    if (sx !== null) { nx = sx; guides.push({ type: "v", pos: gx }); }
+    if (sx !== null) { nx = sx; guides.push({ type: "v", pos: gx, centre: gxCentre }); }
 
-    let bestDy = tol + 1, sy = null, gy = null;
+    let bestDy = tol + 1, sy = null, gy = null, gyCentre = false;
     for (const off of [0, h, h / 2]) {
       for (const ty of targetYs) {
         const d = Math.abs(y + off - ty);
-        if (d < bestDy) { bestDy = d; sy = ty - off; gy = ty; }
+        if (d < bestDy) { bestDy = d; sy = ty - off; gy = ty; gyCentre = off === h / 2; }
       }
     }
-    if (sy !== null) { ny = sy; guides.push({ type: "h", pos: gy }); }
+    if (sy !== null) { ny = sy; guides.push({ type: "h", pos: gy, centre: gyCentre }); }
 
     const inv = 1 / pxPerInch();
-    layerGuides.innerHTML = guides.map((g) =>
-      g.type === "v"
-        ? `<line x1="${g.pos}" y1="-1500" x2="${g.pos}" y2="300" stroke="#FF7A00" stroke-width="${inv}" stroke-dasharray="${4 * inv},${3 * inv}" opacity="0.85"/>`
-        : `<line x1="-600" y1="${-g.pos}" x2="1800" y2="${-g.pos}" stroke="#FF7A00" stroke-width="${inv}" stroke-dasharray="${4 * inv},${3 * inv}" opacity="0.85"/>`
-    ).join("");
+    layerGuides.innerHTML = guides.map((g) => {
+      const color = g.centre ? "#E879F9" : "#FF7A00"; // magenta = centre alignment, orange = edge alignment
+      return g.type === "v"
+        ? `<line x1="${g.pos}" y1="-1500" x2="${g.pos}" y2="300" stroke="${color}" stroke-width="${inv}" stroke-dasharray="${4 * inv},${3 * inv}" opacity="0.9"/>`
+        : `<line x1="-600" y1="${-g.pos}" x2="1800" y2="${-g.pos}" stroke="${color}" stroke-width="${inv}" stroke-dasharray="${4 * inv},${3 * inv}" opacity="0.9"/>`;
+    }).join("");
     return { x: nx, y: ny };
   }
 
@@ -446,18 +515,36 @@
 
       const elNode = e.target.closest(".el-node");
       if (elNode) {
-        FS.State.state.selectedId = elNode.getAttribute("data-id");
-        const el = FS.State.getSelectedElement();
-        FS.State.notify("select");
-        if (el) {
+        const clickedId = elNode.getAttribute("data-id");
+        if (e.shiftKey) {
+          FS.State.toggleSelection(clickedId);
+          FS.State.notify("select");
+          if (!FS.State.getSelectedIds().includes(clickedId)) return; // toggled OFF — no drag
+        } else if (!FS.State.getSelectedIds().includes(clickedId)) {
+          FS.State.setSelection([clickedId]);
+          FS.State.notify("select");
+        } else {
+          // Already part of selection: make it primary, keep the group
+          const ids = FS.State.getSelectedIds().filter((id) => id !== clickedId);
+          ids.push(clickedId);
+          FS.State.setSelection(ids);
+          FS.State.notify("select");
+        }
+        const group = FS.State.getSelectedElements();
+        if (group.length) {
           FS.State.pushUndo();
-          dragOp = { kind: "move", elId: el.id, startWorld: world, orig: { x: el.x, y: el.y, w: el.w, h: el.h } };
+          dragOp = {
+            kind: "move",
+            elId: clickedId,
+            startWorld: world,
+            items: group.map((g) => ({ id: g.id, x: g.x, y: g.y, w: g.w, h: g.h }))
+          };
         }
         return;
       }
 
-      if (FS.State.state.selectedId !== null) {
-        FS.State.state.selectedId = null;
+      if (FS.State.getSelectedIds().length) {
+        FS.State.setSelection([]);
         FS.State.notify("select");
       }
     });
@@ -479,11 +566,15 @@
       const dy = world.y - dragOp.startWorld.y;
 
       if (dragOp.kind === "move") {
-        const el = FS.State.state.elements.find((item) => item.id === dragOp.elId);
-        if (!el) return;
-        const snapped = applySmartSnap(dragOp.orig.x + dx, dragOp.orig.y + dy, el.w, el.h, el.id);
-        el.x = snapped.x;
-        el.y = snapped.y;
+        const primary = dragOp.items.find((it) => it.id === dragOp.elId) || dragOp.items[0];
+        if (!primary) return;
+        const snapped = applySmartSnap(primary.x + dx, primary.y + dy, primary.w, primary.h, dragOp.items.map((it) => it.id));
+        const ddx = snapped.x - primary.x;
+        const ddy = snapped.y - primary.y;
+        for (const it of dragOp.items) {
+          const el = FS.State.state.elements.find((item) => item.id === it.id);
+          if (el) { el.x = it.x + ddx; el.y = it.y + ddy; }
+        }
         renderElements();
         renderSelection();
         return;
@@ -564,7 +655,8 @@
     renderDimensions();
     renderSelection();
     renderRulers();
+    updateStatusBar();
   }
 
-  FS.Canvas = { init, view, fitToView, setZoom, renderAll, renderBuildingMarkup, renderDimensionsMarkup };
+  FS.Canvas = { init, view, fitToView, setZoom, renderAll, renderBuildingMarkup, renderDimensionsMarkup, updateStatusBar };
 })(window);
