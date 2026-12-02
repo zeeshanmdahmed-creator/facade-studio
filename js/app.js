@@ -210,6 +210,26 @@
     document.getElementById("propAccentColor").value = el.accentColor || "#2C323B";
     document.getElementById("propOpacity").value = el.opacity ?? 100;
 
+    // Depth / projection slider (balconies, panels, cladding, railings, structural)
+    const depthSection = document.getElementById("depthSection");
+    const depthRelevant = ["balcony", "cladding", "railing", "structural", "roof"].includes(el.generator);
+    depthSection.classList.toggle("hidden", !depthRelevant);
+    const depthVal = Math.max(0, Math.min(48, el.depth || 0));
+    document.getElementById("propDepth").value = depthVal;
+    document.getElementById("propDepthVal").textContent = `${depthVal}"`;
+
+    // Compound zone finish picker (compound wall zones only)
+    const compoundSection = document.getElementById("compoundSection");
+    const isCompound = el.generator === "cladding" && (el.params || {}).subType === "compoundWall";
+    compoundSection.classList.toggle("hidden", !isCompound);
+    if (isCompound) {
+      const sel = document.getElementById("compoundFinishSelect");
+      if (sel.options.length === 0) {
+        sel.innerHTML = FS.Materials.MATERIAL_SWATCHES.map((sw) => `<option value="${sw.id}">${sw.name}</option>`).join("");
+      }
+      sel.value = el.swatchId;
+    }
+
     // Parametric controls
     document.getElementById("propPanes").value = p.panes || 2;
     document.getElementById("propGlassTint").value = p.glassTint || "clear";
@@ -243,6 +263,56 @@
     document.getElementById("bldgSummaryBox").textContent =
       `Total Ht: ${FS.Units.formatFeetInches(metrics.totalHeight)}  |  Gross Area: ${metrics.grossAreaSqFt} sq.ft`;
     renderWallFinishOptions();
+  }
+
+  /* ========================================================================
+     TEMPLATES: preview cards + one-click load
+     ======================================================================== */
+  function buildTemplatePreviewSvg(tpl) {
+    const b = Object.assign({ floorHeight: 126, plinthHeight: 18, parapetHeight: 39 }, tpl.building);
+    const totalH = b.plinthHeight + b.floors * b.floorHeight + b.parapetHeight;
+    const wallFill = FS.Materials.getWallFinish(b.wallFinishId).color;
+    let inner = `<rect x="0" y="${-totalH}" width="${b.plotWidth}" height="${totalH}" fill="${wallFill}"/>`;
+    for (const spec of tpl.elements) {
+      const def = FS.Elements.getDefinition(spec.type);
+      const el = {
+        type: spec.type, generator: def.generator,
+        w: spec.w, h: spec.h,
+        swatchId: spec.swatchId || def.defaultSwatch,
+        accentColor: spec.accentColor || def.defaultAccent,
+        params: Object.assign({}, def.params, spec.params || {}),
+        depth: 0
+      };
+      inner += `<g transform="translate(${spec.x}, ${-(spec.y + spec.h)})">${FS.Generators.renderElementSvg(el)}</g>`;
+    }
+    return `<svg viewBox="-40 ${-totalH - 20} ${b.plotWidth + 80} ${totalH + 40}" preserveAspectRatio="xMidYMid meet"><defs>${FS.Materials.buildSvgDefsMarkup()}</defs>${inner}</svg>`;
+  }
+
+  function renderTemplatesGrid() {
+    const grid = document.getElementById("templatesGrid");
+    grid.innerHTML = FS.Templates.LIST.map((tpl) => {
+      const b = tpl.building;
+      return `
+        <div class="template-card" data-template="${tpl.id}">
+          <div class="template-preview">${buildTemplatePreviewSvg(tpl)}</div>
+          <div class="template-name">${tpl.name}</div>
+          <div class="template-desc">${tpl.desc}</div>
+          <div class="template-meta">${FS.Units.formatFeetInches(b.plotWidth)} wide • G+${b.floors - 1} • ${tpl.elements.length} elements</div>
+          <button class="btn-secondary full-width" data-apply-template="${tpl.id}">Load Template</button>
+        </div>`;
+    }).join("");
+
+    grid.querySelectorAll("[data-apply-template]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const tpl = FS.Templates.LIST.find((t) => t.id === btn.getAttribute("data-apply-template"));
+        if (!tpl) return;
+        if (!confirm(`Load template "${tpl.name}"? This replaces the current design (Ctrl+Z undoes it).`)) return;
+        FS.State.loadTemplate(tpl.building, tpl.elements);
+        FS.Canvas.fitToView();
+        document.getElementById("templatesModal").classList.add("hidden");
+        showToast(`Template loaded: ${tpl.name}`);
+      });
+    });
   }
 
   /* ========================================================================
@@ -357,6 +427,12 @@
     ["printSheetSize", "printShowDims", "printShowPos", "printShowSchedule"].forEach((id) => {
       document.getElementById(id).addEventListener("change", () => FS.Exporters.renderPrintSheet());
     });
+    document.getElementById("printProjectName").addEventListener("change", (e) => {
+      FS.State.updateBuilding({ title: e.target.value.trim() || "Residence Elevation" });
+      FS.Exporters.renderPrintSheet();
+    });
+    document.getElementById("printDrawnBy").addEventListener("change", () => FS.Exporters.renderPrintSheet());
+    document.getElementById("printScale").addEventListener("change", () => FS.Exporters.renderPrintSheet());
 
     // Properties Panel Inputs
     document.getElementById("propLabel").addEventListener("change", (e) => {
@@ -404,6 +480,51 @@
       if (el) FS.State.updateElement(el.id, { opacity: Math.max(10, Math.min(100, parseInt(e.target.value, 10) || 100)) }, true);
     });
 
+    // Depth slider (live update; single undo entry on release via change)
+    document.getElementById("propDepth").addEventListener("input", (e) => {
+      const el = FS.State.getSelectedElement();
+      if (!el) return;
+      const v = Math.max(0, Math.min(48, parseInt(e.target.value, 10) || 0));
+      document.getElementById("propDepthVal").textContent = `${v}"`;
+      FS.State.updateElement(el.id, { depth: v }, false);
+    });
+    document.getElementById("propDepth").addEventListener("change", () => {
+      const el = FS.State.getSelectedElement();
+      if (el) showToast(`Depth set to ${el.depth || 0}" — see it in 3D View`);
+    });
+
+    // Compound zone finish picker
+    document.getElementById("compoundFinishSelect").addEventListener("change", (e) => {
+      const el = FS.State.getSelectedElement();
+      if (el) FS.State.updateElement(el.id, { swatchId: e.target.value }, true);
+    });
+
+    // Compound Zone tool: full-width zone at ground level
+    document.getElementById("btnCompoundZone").addEventListener("click", () => {
+      const b = FS.State.state.building;
+      const el = FS.State.addElement("clad_cw_0", 0, 0);
+      if (el) {
+        FS.State.updateElement(el.id, { x: 0, y: 0, w: b.plotWidth, h: 60, depth: 6 }, false);
+        showToast("Compound wall zone added — pick its finish in Properties");
+      }
+    });
+
+    // 3D View
+    document.getElementById("btn3d").addEventListener("click", () => FS.View3D.open());
+    document.getElementById("btn3dClose").addEventListener("click", () => FS.View3D.close());
+    document.getElementById("btn3dReset").addEventListener("click", () => FS.View3D.resetCamera());
+
+    // Help modal
+    document.getElementById("btnHelp").addEventListener("click", () => document.getElementById("helpModal").classList.remove("hidden"));
+    document.getElementById("btnCloseHelp").addEventListener("click", () => document.getElementById("helpModal").classList.add("hidden"));
+
+    // Templates modal
+    document.getElementById("btnTemplates").addEventListener("click", () => {
+      renderTemplatesGrid();
+      document.getElementById("templatesModal").classList.remove("hidden");
+    });
+    document.getElementById("btnCloseTemplates").addEventListener("click", () => document.getElementById("templatesModal").classList.add("hidden"));
+
     // Quick Vertical Snap
     document.querySelectorAll("[data-vsnap]").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -438,15 +559,25 @@
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") { e.preventDefault(); e.shiftKey ? FS.State.redo() : FS.State.undo(); }
       else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "y") { e.preventDefault(); FS.State.redo(); }
       else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "d") { e.preventDefault(); FS.State.duplicateSelected(); }
-      else if (e.key === "Delete" || e.key === "Backspace") { if (FS.State.getSelectedElement()) { e.preventDefault(); FS.State.deleteSelected(); } }
+      else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "c") { const n = FS.State.copySelected(); if (n) showToast(`Copied ${n} element${n > 1 ? "s" : ""}`); }
+      else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "v") { e.preventDefault(); const p = FS.State.pasteClipboard(); if (p.length) showToast(`Pasted ${p.length} element${p.length > 1 ? "s" : ""}`); }
+      else if (e.key === "Escape") {
+        if (FS.View3D.isOpen()) FS.View3D.close();
+        else {
+          document.getElementById("helpModal").classList.add("hidden");
+          document.getElementById("templatesModal").classList.add("hidden");
+          if (FS.State.getSelectedIds().length) { FS.State.setSelection([]); FS.State.notify("select"); }
+        }
+      }
+      else if (e.key === "?") { document.getElementById("helpModal").classList.remove("hidden"); }
+      else if (e.key === "Delete" || e.key === "Backspace") { if (FS.State.getSelectedIds().length) { e.preventDefault(); FS.State.deleteSelected(); } }
       else if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key)) {
-        const el = FS.State.getSelectedElement();
-        if (!el) return;
+        if (!FS.State.getSelectedIds().length) return;
         e.preventDefault();
-        const step = e.shiftKey ? 12 : Math.max(1, FS.State.state.snapInches || 1);
+        const step = e.shiftKey ? 6 : 1;
         const dx = e.key === "ArrowLeft" ? -step : e.key === "ArrowRight" ? step : 0;
         const dy = e.key === "ArrowDown" ? -step : e.key === "ArrowUp" ? step : 0;
-        FS.State.updateElement(el.id, { x: el.x + dx, y: el.y + dy }, true);
+        FS.State.nudgeSelected(dx, dy);
       }
     });
   }
