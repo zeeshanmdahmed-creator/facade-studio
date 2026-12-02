@@ -207,6 +207,30 @@
     triggerDownload(new Blob([dxf], { type: "application/dxf" }), "facade-studio-elevation-R12.dxf");
   }
 
+  function computePrintScale(size) {
+    // Nominal scale: drawing width (inches) vs printable sheet width (mm)
+    const b = FS.State.state.building;
+    const metrics = FS.State.getBuildingMetrics();
+    let minX = -90, maxX = b.plotWidth + 115;
+    for (const el of FS.State.state.elements) {
+      minX = Math.min(minX, el.x - 24);
+      maxX = Math.max(maxX, el.x + el.w + 24);
+    }
+    const drawingWidthMm = (maxX - minX) * 25.4;
+    const printableMm = size === "A3" ? 390 : 270; // landscape, inside frame
+    const ratio = Math.max(10, Math.round(drawingWidthMm / printableMm / 5) * 5);
+    return `1:${ratio}`;
+  }
+
+  function northArrowSvg() {
+    return `
+      <svg width="34" height="34" viewBox="0 0 34 34" xmlns="http://www.w3.org/2000/svg">
+        <circle cx="17" cy="17" r="15" fill="none" stroke="#111" stroke-width="1.2"/>
+        <polygon points="17,4 21,20 17,16 13,20" fill="#111"/>
+        <text x="17" y="30" text-anchor="middle" font-size="8" font-weight="700" fill="#111" font-family="sans-serif">N</text>
+      </svg>`;
+  }
+
   function renderPrintSheet() {
     const sheetEl = document.getElementById("printSheetContent");
     const size = document.getElementById("printSheetSize").value;
@@ -224,6 +248,15 @@
       return `<tr><td><strong>${el.label}</strong></td><td>${def.name}</td><td>${FS.Units.formatFeetInches(el.w, true)} × ${FS.Units.formatFeetInches(el.h, true)}</td><td>X: ${FS.Units.formatFeetInches(el.x, true)}</td><td>Y: ${FS.Units.formatFeetInches(el.y, true)}</td></tr>`;
     }).join("");
 
+    const boq = FS.Boq.computeBoq();
+    const scaleInput = document.getElementById("printScale");
+    const scaleText = (scaleInput && scaleInput.value.trim()) || computePrintScale(size);
+    if (scaleInput && !scaleInput.value.trim()) scaleInput.value = scaleText;
+    const drawnByInput = document.getElementById("printDrawnBy");
+    const drawnBy = (drawnByInput && drawnByInput.value.trim()) || "Facade Studio";
+    const projectInput = document.getElementById("printProjectName");
+    if (projectInput && document.activeElement !== projectInput) projectInput.value = b.title;
+
     sheetEl.innerHTML = `
       <div class="ps-frame">
         <div class="ps-drawing-area">${svgMarkup}</div>
@@ -237,14 +270,25 @@
               </table>
             </div>` : ""}
           <div class="ps-titleblock">
-            <h4>${b.title}</h4>
+            <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">
+              <h4 style="flex:1;">${b.title}</h4>
+              <div style="text-align:center;">${northArrowSvg()}</div>
+            </div>
             <div class="ps-tb-row"><span>Drawing:</span><strong>FRONT ELEVATION</strong></div>
             <div class="ps-tb-row"><span>Sheet Size:</span><strong>${size} Landscape</strong></div>
+            <div class="ps-tb-row"><span>Scale:</span><strong>${scaleText} (NTS)</strong></div>
             <div class="ps-tb-row"><span>Plot Width:</span><strong>${FS.Units.formatFeetInches(b.plotWidth)}</strong></div>
             <div class="ps-tb-row"><span>Storeys:</span><strong>G+${b.floors - 1} (${b.floors} Floors)</strong></div>
             <div class="ps-tb-row"><span>Total Height:</span><strong>${FS.Units.formatFeetInches(metrics.parapetTopY)}</strong></div>
             <div class="ps-tb-row"><span>Date:</span><span>${new Date().toLocaleDateString()}</span></div>
+            <div class="ps-tb-row"><span>Drawn By:</span><span>${drawnBy}</span></div>
             <div class="ps-tb-row"><span>Prepared in:</span><span>Facade Studio</span></div>
+            <div style="border-top:2px solid #111;margin-top:6px;padding-top:5px;">
+              <div style="font-weight:700;font-size:10.5px;margin-bottom:3px;">ESTIMATE SUMMARY (INDICATIVE)</div>
+              <div class="ps-tb-row"><span>Finishes:</span><span>${FS.Boq.formatRs(boq.finishesTotal)}</span></div>
+              <div class="ps-tb-row"><span>Elements (${boq.totalElements}):</span><span>${FS.Boq.formatRs(boq.elementsTotal)}</span></div>
+              <div class="ps-tb-row" style="border-bottom:none;"><span><strong>Grand Total:</strong></span><strong>${FS.Boq.formatRs(boq.grandTotal)}</strong></div>
+            </div>
           </div>
         </div>
       </div>
