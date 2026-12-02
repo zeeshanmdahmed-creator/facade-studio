@@ -38,6 +38,7 @@
       y,
       w: def.w,
       h: def.h,
+      depth: 0,
       swatchId: def.defaultSwatch,
       accentColor: def.defaultAccent,
       opacity: 100,
@@ -111,6 +112,7 @@
     building: createDefaultBuilding(),
     elements: [],
     selectedId: null,
+    selectedIds: [],
     snapInches: 3,
     edgeSnap: true,
     showDims: true,
@@ -126,6 +128,67 @@
       editMode: false
     }
   };
+
+  let clipboard = [];
+
+  function getSelectedIds() {
+    const ids = (state.selectedIds || []).filter((id) => state.elements.some((e) => e.id === id));
+    if (ids.length === 0 && state.selectedId && state.elements.some((e) => e.id === state.selectedId)) return [state.selectedId];
+    return ids;
+  }
+
+  function setSelection(ids) {
+    state.selectedIds = Array.from(new Set(ids || []));
+    state.selectedId = state.selectedIds.length ? state.selectedIds[state.selectedIds.length - 1] : null;
+  }
+
+  function toggleSelection(id) {
+    const ids = getSelectedIds();
+    const idx = ids.indexOf(id);
+    if (idx >= 0) ids.splice(idx, 1);
+    else ids.push(id);
+    setSelection(ids);
+    return getSelectedIds();
+  }
+
+  function getSelectedElements() {
+    const ids = new Set(getSelectedIds());
+    return state.elements.filter((e) => ids.has(e.id));
+  }
+
+  function copySelected() {
+    const els = getSelectedElements();
+    if (!els.length) return 0;
+    clipboard = JSON.parse(JSON.stringify(els));
+    return clipboard.length;
+  }
+
+  function pasteClipboard() {
+    if (!clipboard.length) return [];
+    pushUndo();
+    const pasted = clipboard.map((src) => {
+      const copy = JSON.parse(JSON.stringify(src));
+      copy.id = "el_" + Date.now() + "_" + Math.floor(Math.random() * 100000);
+      copy.x += 12;
+      copy.y += 12;
+      state.elements.push(copy);
+      return copy;
+    });
+    setSelection(pasted.map((e) => e.id));
+    notify("paste");
+    scheduleAutosave();
+    return pasted;
+  }
+
+  function nudgeSelected(dx, dy) {
+    const els = getSelectedElements();
+    if (!els.length) return false;
+    pushUndo();
+    for (const el of els) { el.x += dx; el.y += dy; }
+    notify("nudge");
+    scheduleAutosave();
+    return true;
+  }
 
   function getFloorBands() {
     const b = state.building;
@@ -171,7 +234,7 @@
     state.building = prev.building;
     state.elements = prev.elements;
     state.refImage = prev.refImage || state.refImage;
-    if (!state.elements.some((e) => e.id === state.selectedId)) state.selectedId = null;
+    setSelection(getSelectedIds());
     notify("undo");
     scheduleAutosave();
     return true;
@@ -184,7 +247,7 @@
     state.building = next.building;
     state.elements = next.elements;
     state.refImage = next.refImage || state.refImage;
-    if (!state.elements.some((e) => e.id === state.selectedId)) state.selectedId = null;
+    setSelection(getSelectedIds());
     notify("redo");
     scheduleAutosave();
     return true;
@@ -201,7 +264,7 @@
       { label: `${def.tagPrefix}${countOfType}` }
     );
     state.elements.push(el);
-    state.selectedId = el.id;
+    setSelection([el.id]);
     notify("add");
     scheduleAutosave();
     return el;
@@ -228,28 +291,32 @@
   }
 
   function deleteSelected() {
-    if (!state.selectedId) return false;
+    const ids = new Set(getSelectedIds());
+    if (!ids.size) return false;
     pushUndo();
-    state.elements = state.elements.filter((e) => e.id !== state.selectedId);
-    state.selectedId = null;
+    state.elements = state.elements.filter((e) => !ids.has(e.id));
+    setSelection([]);
     notify("delete");
     scheduleAutosave();
     return true;
   }
 
   function duplicateSelected() {
-    const el = getSelectedElement();
-    if (!el) return null;
+    const els = getSelectedElements();
+    if (!els.length) return null;
     pushUndo();
-    const copy = JSON.parse(JSON.stringify(el));
-    copy.id = "el_" + Date.now() + "_" + Math.floor(Math.random() * 100000);
-    copy.x += 12;
-    copy.label = copy.label + "_copy";
-    state.elements.push(copy);
-    state.selectedId = copy.id;
+    const copies = els.map((el) => {
+      const copy = JSON.parse(JSON.stringify(el));
+      copy.id = "el_" + Date.now() + "_" + Math.floor(Math.random() * 100000);
+      copy.x += 12;
+      copy.label = copy.label + "_copy";
+      state.elements.push(copy);
+      return copy;
+    });
+    setSelection(copies.map((e) => e.id));
     notify("duplicate");
     scheduleAutosave();
-    return copy;
+    return copies[copies.length - 1];
   }
 
   function reorderSelected(direction) {
@@ -304,7 +371,7 @@
     pushUndo();
     state.building = createDefaultBuilding();
     state.elements = createSampleElements();
-    state.selectedId = null;
+    setSelection([]);
     notify("sample");
     scheduleAutosave();
   }
@@ -312,9 +379,23 @@
   function clearElements() {
     pushUndo();
     state.elements = [];
-    state.selectedId = null;
+    setSelection([]);
     notify("clear");
     scheduleAutosave();
+  }
+
+  function loadTemplate(buildingPatch, elementSpecs) {
+    pushUndo();
+    state.building = Object.assign(createDefaultBuilding(), buildingPatch || {});
+    state.elements = (elementSpecs || []).map((spec) => {
+      const overrides = Object.assign({}, spec);
+      delete overrides.type;
+      return buildElementFromPreset(spec.type, spec.x || 0, spec.y || 0, overrides);
+    });
+    setSelection([]);
+    notify("template");
+    scheduleAutosave();
+    return state.elements.length;
   }
 
   function exportProjectJson() {
@@ -337,7 +418,7 @@
     state.building = Object.assign(createDefaultBuilding(), data.building);
     state.elements = data.elements;
     if (data.refImage) state.refImage = Object.assign({}, state.refImage, data.refImage);
-    state.selectedId = null;
+    setSelection([]);
     notify("import");
     scheduleAutosave();
   }
@@ -378,9 +459,11 @@
 
   FS.State = {
     state, getFloorBands, getBuildingMetrics, pushUndo, undo, redo,
-    addElement, getSelectedElement, updateElement, deleteSelected,
+    addElement, getSelectedElement, getSelectedElements, getSelectedIds,
+    setSelection, toggleSelection, copySelected, pasteClipboard, nudgeSelected,
+    updateElement, deleteSelected,
     duplicateSelected, reorderSelected, quickVerticalSnap, updateBuilding,
-    loadSampleProject, clearElements, exportProjectJson, importProjectJson,
+    loadSampleProject, loadTemplate, clearElements, exportProjectJson, importProjectJson,
     loadFromLocalStorage, scheduleAutosave, subscribe, notify
   };
 })(window);
