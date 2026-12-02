@@ -61,6 +61,16 @@
 
     <div class="toolbar-divider"></div>
 
+    <!-- Pro Tools: 3D, Templates, Compound Zone, Help -->
+    <div class="toolbar-group">
+      <button class="tb-btn" id="btn3d" title="3D massing preview — drag to orbit (offline, no libraries)">🧊 3D View</button>
+      <button class="tb-btn" id="btnTemplates" title="Load a ready elevation template (12 layouts)">▦ Templates</button>
+      <button class="tb-btn" id="btnCompoundZone" title="Add a full-width compound wall zone at ground level">▭ Compound</button>
+      <button class="tb-btn" id="btnHelp" title="Keyboard shortcuts help ( ? )">? Help</button>
+    </div>
+
+    <div class="toolbar-divider"></div>
+
     <!-- Reference Image, Save/Load, Export -->
     <div class="toolbar-group">
       <button class="tb-btn" id="btnRefImg" title="Pin a reference plan or photo behind the canvas">🖼 Ref Image</button>
@@ -136,7 +146,23 @@
         <!-- Canvas Status Bar -->
         <div class="canvas-statusbar" id="canvasStatusbar">
           <span id="cursorCoords">X: 0' 0" &nbsp;|&nbsp; Y: 0' 0"</span>
+          <span class="status-mid">
+            <span id="statusZoom">Zoom 100%</span>
+            <span id="statusSnap">Snap 3"</span>
+            <span id="statusCount">0 elements</span>
+          </span>
           <span id="selectionSummary">No selection</span>
+        </div>
+
+        <!-- 3D Massing Preview Overlay -->
+        <div class="view3d-overlay hidden" id="view3dOverlay">
+          <canvas id="view3dCanvas"></canvas>
+          <div class="view3d-bar">
+            <span class="view3d-title">🧊 3D Massing Preview</span>
+            <span class="view3d-hint">Drag to orbit • Scroll to zoom • Balconies extrude by Depth</span>
+            <button class="mini-btn" id="btn3dReset" title="Reset camera">Reset View</button>
+            <button class="mini-btn mini-btn-danger" id="btn3dClose" title="Close 3D view (Esc)">✕ Close</button>
+          </div>
         </div>
       </div>
     </section>
@@ -211,6 +237,25 @@
               <label class="inline-check"><input type="checkbox" id="propHasStoneFrame" /> Stone Frame</label>
               <label class="inline-check"><input type="checkbox" id="propHasGrille" /> Grille</label>
             </div>
+          </div>
+
+          <!-- Depth / Projection (balconies, panels, cladding) -->
+          <div class="prop-section" id="depthSection">
+            <div class="section-title">Depth / Projection</div>
+            <div class="depth-row">
+              <input type="range" id="propDepth" min="0" max="48" step="1" value="0" title="Projection from wall face (inches) — draws shadow edge + extrudes in 3D" />
+              <span class="depth-val mono" id="propDepthVal">0"</span>
+            </div>
+            <div class="prop-hint">0" = flush. Balconies typically 30"–42".</div>
+          </div>
+
+          <!-- Compound Zone Finish Picker (compound wall zones only) -->
+          <div class="prop-section hidden" id="compoundSection">
+            <div class="section-title">Compound Zone Finish</div>
+            <label class="field-label">Zone Finish
+              <select class="input-field" id="compoundFinishSelect" title="Finish for this compound wall zone"></select>
+            </label>
+            <div class="prop-hint">Applies to this zone only — or use the swatch grid below.</div>
           </div>
 
           <!-- Quick Vertical Snap -->
@@ -331,7 +376,7 @@
           <div class="section-title">Wall Finish Areas (sq.ft)</div>
           <div class="boq-table-wrap">
             <table class="boq-table" id="boqWallTable">
-              <thead><tr><th>Finish / Surface</th><th class="num">Area (sq.ft)</th></tr></thead>
+              <thead><tr><th>Finish / Surface</th><th class="num">Area (sq.ft)</th><th class="num">Rate Rs/sf</th><th class="num">Amount Rs.</th></tr></thead>
               <tbody></tbody>
             </table>
           </div>
@@ -341,7 +386,7 @@
           <div class="section-title">Placed Elements by Type &amp; Size</div>
           <div class="boq-table-wrap">
             <table class="boq-table" id="boqElementTable">
-              <thead><tr><th>Element</th><th>Size (W×H)</th><th class="num">Qty</th></tr></thead>
+              <thead><tr><th>Element</th><th>Size (W×H)</th><th class="num">Qty</th><th class="num">Rate Rs.</th><th class="num">Amount Rs.</th></tr></thead>
               <tbody></tbody>
             </table>
           </div>
@@ -358,6 +403,15 @@
       <div class="modal-header no-print">
         <h3>Print-Ready Architectural Sheet</h3>
         <div class="modal-controls">
+          <label class="inline-check">Project:
+            <input type="text" id="printProjectName" class="tb-select" style="min-width:170px;" title="Project name shown in the title block" />
+          </label>
+          <label class="inline-check">Drawn By:
+            <input type="text" id="printDrawnBy" class="tb-select" style="min-width:110px;" placeholder="Facade Studio" title="Name shown in the title block" />
+          </label>
+          <label class="inline-check">Scale:
+            <input type="text" id="printScale" class="tb-select" style="width:70px;" title="Drawing scale (auto-computed, editable)" />
+          </label>
           <label class="inline-check">
             Sheet:
             <select id="printSheetSize" class="tb-select">
@@ -378,6 +432,51 @@
     </div>
   </div>
 
+  <!-- =========================================================
+       TEMPLATES MODAL
+       ========================================================= -->
+  <div class="modal-backdrop hidden" id="templatesModal">
+    <div class="modal-box templates-modal-box">
+      <div class="modal-header">
+        <h3>Ready Elevation Templates</h3>
+        <div class="modal-controls">
+          <span class="modal-hint">One click loads a full layout (replaces current design — undo works).</span>
+          <button class="tb-btn" id="btnCloseTemplates">✕ Close</button>
+        </div>
+      </div>
+      <div class="templates-grid" id="templatesGrid"></div>
+    </div>
+  </div>
+
+  <!-- =========================================================
+       KEYBOARD SHORTCUTS HELP MODAL
+       ========================================================= -->
+  <div class="modal-backdrop hidden" id="helpModal">
+    <div class="modal-box help-modal-box">
+      <div class="modal-header">
+        <h3>Keyboard Shortcuts &amp; Tips</h3>
+        <button class="tb-btn" id="btnCloseHelp">✕ Close</button>
+      </div>
+      <div class="help-body">
+        <table class="help-table">
+          <tr><td><kbd>Shift</kbd> + Click</td><td>Add / remove element from multi-selection</td></tr>
+          <tr><td>Drag (group)</td><td>Move all selected elements together; orange guides = edge align, magenta = centre align</td></tr>
+          <tr><td><kbd>Ctrl</kbd>+<kbd>C</kbd> / <kbd>Ctrl</kbd>+<kbd>V</kbd></td><td>Copy / paste selected element(s)</td></tr>
+          <tr><td><kbd>Ctrl</kbd>+<kbd>D</kbd></td><td>Duplicate selected</td></tr>
+          <tr><td><kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Y</kbd></td><td>Undo / redo</td></tr>
+          <tr><td><kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd></td><td>Nudge selection by 1 inch</td></tr>
+          <tr><td><kbd>Shift</kbd> + Arrow</td><td>Nudge selection by 6 inches</td></tr>
+          <tr><td><kbd>Delete</kbd></td><td>Delete selected element(s)</td></tr>
+          <tr><td><kbd>Esc</kbd></td><td>Deselect all / close 3D view &amp; dialogs</td></tr>
+          <tr><td><kbd>Space</kbd> + Drag</td><td>Pan the canvas</td></tr>
+          <tr><td>Mouse wheel</td><td>Zoom in / out (50%–400%)</td></tr>
+          <tr><td><kbd>?</kbd></td><td>Open this help</td></tr>
+        </table>
+        <p class="help-note">Depth slider (Properties) projects balconies/panels off the wall — it also extrudes them in the 3D view. Rates in the BOQ tab are editable and saved automatically.</p>
+      </div>
+    </div>
+  </div>
+
   <div class="toast hidden" id="toast"></div>
 
   <!-- Classic script loading order (works 100% offline via file:// without CORS errors) -->
@@ -389,6 +488,8 @@
   <script src="js/canvas.js"></script>
   <script src="js/boq.js"></script>
   <script src="js/exporters.js"></script>
+  <script src="js/templates.js"></script>
+  <script src="js/view3d.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>
